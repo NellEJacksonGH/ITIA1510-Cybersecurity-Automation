@@ -1,5 +1,7 @@
 
 import json
+import os
+import password_checker
 
 from password_checker import (
     check_length,
@@ -12,6 +14,8 @@ from password_checker import (
     rotation_verdicts,
     CHECK_NAMES,
     run_check,
+    log_check,
+    read_audit_log,
     load_credentials,
     load_breached,
     write_report,
@@ -20,6 +24,10 @@ from password_checker import (
 
 
 known_breached = load_breached("breached.txt")
+
+# Week 13: Redirect every run_check() call to the test log.
+# This prevents tests from changing the real audit log.
+password_checker.AUDIT_LOG = "test_audit_log.jsonl"
 
 
 # ========================================
@@ -275,6 +283,100 @@ assert result == {
 }
 
 print("PASS: run_check refused a name that is not one of its checks")
+
+
+# ========================================
+# Week 13 Tests - Audit Logging
+# ========================================
+
+# Start the new tests with a clean test log.
+# The real audit_log.jsonl is never deleted or modified.
+if os.path.exists("test_audit_log.jsonl"):
+    os.remove("test_audit_log.jsonl")
+
+
+# Test 1: Verify that log_check() creates
+# an entry with exactly the four required keys.
+
+test_result = {
+    "username": "jsmith",
+    "accounts": []
+}
+
+log_check(
+    "check_breach",
+    "jsmith",
+    test_result,
+    "test_audit_log.jsonl"
+)
+
+entries = read_audit_log("test_audit_log.jsonl")
+
+assert len(entries) == 1
+
+assert set(entries[0].keys()) == {
+    "time",
+    "check",
+    "username",
+    "result"
+}
+
+assert entries[0]["check"] == "check_breach"
+assert entries[0]["username"] == "jsmith"
+assert entries[0]["result"] == test_result
+assert entries[0]["time"].endswith("+00:00")
+
+print("PASS: log_check wrote an entry with the four required keys")
+
+
+# Test 2: Verify that run_check() logs both
+# an allowed check and a refused check in order.
+
+run_check(
+    "check_length",
+    "jsmith",
+    credentials,
+    known_breached
+)
+
+run_check(
+    "reset_password",
+    "jsmith",
+    credentials,
+    known_breached
+)
+
+entries = read_audit_log("test_audit_log.jsonl")
+
+assert len(entries) == 3
+
+assert entries[-2]["check"] == "check_length"
+assert entries[-1]["check"] == "reset_password"
+
+assert entries[-1]["result"] == {
+    "error": "unknown check"
+}
+
+print("PASS: run_check logged the allowed check")
+print("PASS: run_check logged the refused check")
+
+
+# Test 3: Verify that no passwords from
+# credentials.txt appear in the audit log.
+
+with open("test_audit_log.jsonl", "r") as file:
+    log_contents = file.read()
+
+for credential in credentials:
+
+    # The SSH Server password is also the username,
+    # so its appearance in the log is expected.
+    if credential["account"] == "SSH Server":
+        continue
+
+    assert credential["password"] not in log_contents
+
+print("PASS: audit log does not expose passwords")
 
 
 print("ALL TESTS PASSED")

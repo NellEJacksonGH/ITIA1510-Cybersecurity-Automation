@@ -1,6 +1,7 @@
 
 import json
 import os
+from datetime import datetime, timezone
 
 
 # Security rules shared by the password checks and tests.
@@ -12,6 +13,40 @@ policy = {
     "require_digit": True,
     "check_breach_list": True
 }
+
+
+AUDIT_LOG = "audit_log.jsonl"
+
+
+# Week 13: Keep one JSON object per line for each check.
+def log_check(name, username, result, log_path):
+    """Append a timestamped check result without storing passwords."""
+    entry = {
+        # UTC makes logs comparable across different time zones.
+        "time": datetime.now(timezone.utc).isoformat(),
+        "check": name,
+        "username": username,
+        "result": result
+    }
+
+    # Append mode keeps earlier entries instead of replacing the file.
+    with open(log_path, "a") as file:
+        file.write(json.dumps(entry) + "\n")
+
+
+def read_audit_log(log_path):
+    """Read audit entries in their original order."""
+    entries = []
+
+    if not os.path.exists(log_path):
+        return entries
+
+    with open(log_path, "r") as file:
+        for line in file:
+            if line.strip():
+                entries.append(json.loads(line))
+
+    return entries
 
 
 def check_length(password, policy):
@@ -85,15 +120,13 @@ def breach_verdicts(username, credentials, known_breached):
     for credential in credentials:
         if credential["username"] == username:
 
-            # check_breach() returns True for a password that is NOT
-            # breached, so we reverse its result for on_breach_list.
+            # Reverse check_breach() to find breached passwords.
             on_breach_list = not check_breach(
                 credential["password"],
                 known_breached
             )
 
-            # Passwords are deliberately excluded to minimize sensitive
-            # information exposed to reports or an AI model's history.
+            # Passwords are deliberately excluded from results.
             result["accounts"].append({
                 "account": credential["account"],
                 "on_breach_list": on_breach_list
@@ -101,6 +134,10 @@ def breach_verdicts(username, credentials, known_breached):
 
     return result
 
+
+# ========================================
+# Week 12 - Length and Rotation Verdicts
+# ========================================
 
 def length_verdicts(username, credentials, known_breached):
     """Return length verdicts for one user's accounts without passwords."""
@@ -112,7 +149,7 @@ def length_verdicts(username, credentials, known_breached):
 
     for credential in credentials:
         if credential["username"] == username:
-            long_enough, _ = check_length(
+            long_enough, length_verdict = check_length(
                 credential["password"],
                 policy
             )
@@ -128,8 +165,7 @@ def length_verdicts(username, credentials, known_breached):
 def rotation_verdicts(username, credentials, known_breached):
     """Return rotation verdicts for one user's accounts."""
 
-    # known_breached is unused but keeps all verdict functions'
-    # parameters consistent so run_check() can call them alike.
+    # Same parameters are used for all three verdict functions.
     result = {
         "username": username,
         "accounts": []
@@ -139,7 +175,7 @@ def rotation_verdicts(username, credentials, known_breached):
         if credential["username"] == username:
             rotation_months = credential["rotation_interval"]
 
-            rotation_ok, _ = check_rotation(
+            rotation_ok, rotation_verdict = check_rotation(
                 rotation_months,
                 policy
             )
@@ -153,8 +189,6 @@ def rotation_verdicts(username, credentials, known_breached):
     return result
 
 
-# These names must exactly match the conditions in run_check()
-# so each requested check runs the correct verdict function.
 CHECK_NAMES = [
     "check_breach",
     "check_length",
@@ -163,7 +197,7 @@ CHECK_NAMES = [
 
 
 def run_check(name, username, credentials, known_breached):
-    """Run one of the three allowed checks by name."""
+    """Run an allowed verdict function based on its check name."""
 
     if name == "check_breach":
         result = breach_verdicts(
@@ -187,11 +221,19 @@ def run_check(name, username, credentials, known_breached):
         )
 
     else:
-        # Reject unknown names so unauthorized operations cannot run.
+        # Unknown check names are refused.
         result = {"error": "unknown check"}
+
+    # Logging here captures every request, including refused names.
+    # This avoids adding logging code to every verdict function.
+    log_check(name, username, result, AUDIT_LOG)
 
     return result
 
+
+# ========================================
+# Week 07 - File Handling
+# ========================================
 
 def load_breached(filepath):
     """Load known breached passwords from a text file."""
@@ -238,6 +280,10 @@ def write_report(report_lines, filepath):
             file.write(line + "\n")
 
 
+# ========================================
+# Week 09 - Audit Summary
+# ========================================
+
 def save_summary(summary, filepath="audit_summary.json"):
     """Save the latest audit summary as JSON."""
 
@@ -254,6 +300,10 @@ def load_summary(filepath="audit_summary.json"):
     with open(filepath, "r") as file:
         return json.load(file)
 
+
+# ========================================
+# Week 10 - Audit History
+# ========================================
 
 def load_history(filepath="audit_history.json"):
     """Load previous audit runs from JSON."""
@@ -292,6 +342,10 @@ def save_history(history, filepath="audit_history.json"):
     with open(filepath, "w") as file:
         json.dump(history, file, indent=2)
 
+
+# ========================================
+# Password Audit Function
+# ========================================
 
 def audit_password(account, username, password, rotation_interval,
                    known_breached, policy, report_lines):
@@ -378,6 +432,10 @@ def audit_password(account, username, password, rotation_interval,
 
     return passed, failed, critical
 
+
+# ========================================
+# Main Program
+# ========================================
 
 if __name__ == "__main__":
 
@@ -469,20 +527,17 @@ if __name__ == "__main__":
     save_history(history, "audit_history.json")
 
     # Week 11: Generate breach verdicts for jsmith.
-    # The result contains account names and verdicts, never passwords.
     verdicts = breach_verdicts(
         "jsmith",
         credentials,
         known_breached
     )
 
-    # Print the verdicts in readable JSON format.
     print("\n========================================")
     print("   BREACH CHECK VERDICTS")
     print("========================================")
     print(json.dumps(verdicts, indent=2))
 
-    # Save the result for the AI harness.
     with open("breach_check.json", "w") as file:
         json.dump(verdicts, file, indent=2)
 
@@ -499,8 +554,11 @@ if __name__ == "__main__":
             known_breached
         )
 
-    # Save all three verdict results in one JSON file.
+    # Save the three check results without exposing passwords.
     with open("all_checks.json", "w") as file:
         json.dump(all_checks, file, indent=2)
 
     print("All check verdicts saved to all_checks.json")
+
+    # Week 13: Show the total number of logged checks.
+    print(f"{AUDIT_LOG} holds {len(read_audit_log(AUDIT_LOG))} entries")
