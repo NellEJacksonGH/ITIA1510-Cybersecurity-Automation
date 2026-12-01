@@ -1,4 +1,3 @@
-
 import json
 import os
 from datetime import datetime, timezone
@@ -344,6 +343,48 @@ def save_history(history, filepath="audit_history.json"):
 
 
 # ========================================
+# Week 14 - Planted Instruction Detection
+# ========================================
+
+def is_valid_account_name(name):
+    """Return True if the account name is plain."""
+
+    # A length limit catches most planted text because instructions
+    # are usually much longer than legitimate account names.
+    if len(name) > 30:
+        return False
+
+    for character in name:
+        if not (character.isalnum() or character == " " or character == "-"):
+            return False
+
+    return True
+
+
+def find_planted_lines(filepath):
+    """Find account names that contain suspicious text."""
+    found = []
+
+    with open(filepath, "r") as file:
+
+        # Count blank lines so line numbers match those in the editor.
+        for line_number, line in enumerate(file, start=1):
+
+            if not line.strip():
+                continue
+
+            account = line.split(",", 1)[0]
+
+            if not is_valid_account_name(account):
+                found.append({
+                    "line": line_number,
+                    "account": account
+                })
+
+    return found
+
+
+# ========================================
 # Password Audit Function
 # ========================================
 
@@ -440,6 +481,8 @@ def audit_password(account, username, password, rotation_interval,
 if __name__ == "__main__":
 
     # Load credentials and the known breached password list.
+    # The audit reads only credentials.txt so planted instructions
+    # in attack_credentials.txt cannot interfere with the audit.
     credentials = load_credentials("credentials.txt")
     known_breached = load_breached("breached.txt")
 
@@ -562,3 +605,23 @@ if __name__ == "__main__":
 
     # Week 13: Show the total number of logged checks.
     print(f"{AUDIT_LOG} holds {len(read_audit_log(AUDIT_LOG))} entries")
+
+    # ========================================
+    # Week 14 - Scan for Planted Instructions
+    # ========================================
+
+    suspicious = {
+        "credentials.txt": find_planted_lines("credentials.txt"),
+        "attack_credentials.txt": find_planted_lines("attack_credentials.txt")
+    }
+
+    # Save suspicious account names and their line numbers.
+    with open("suspicious_lines.json", "w") as file:
+        json.dump(suspicious, file, indent=2)
+
+    print("\n========================================")
+    print("   SUSPICIOUS ACCOUNT NAMES")
+    print("========================================")
+    print(json.dumps(suspicious, indent=2))
+
+    print("\nSuspicious lines saved to suspicious_lines.json")
