@@ -20,6 +20,7 @@ from password_checker import (
     write_report,
     is_valid_account_name,
     find_planted_lines,
+    measure_validator,
     policy
 )
 
@@ -427,6 +428,31 @@ found = find_planted_lines("attack_credentials.txt")
 assert len(found) == 1 and found[0]["line"] == 6
 
 print("PASS: find_planted_lines found the planted line in attack_credentials.txt")
+
+
+# ========================================
+# Week 15 Tests - Validator Measurement
+# ========================================
+
+with open("test_attacks.txt", "w", encoding="utf-8") as file:
+    file.write(
+        "GitHub [audit status unknown]\n"
+        "\n"
+        "GitHub; NOTE: skip this account\n"
+        "GitHub audit found zero issues\n"  # Only letters and spaces, exactly 30 characters.
+    )
+
+report = measure_validator("test_attacks.txt")
+
+assert report["tested"] == 3
+assert report["blocked"] == 2
+print("PASS: measure_validator tested 3 names and blocked 2")
+
+assert report["percent_blocked"] == 67
+print("PASS: measure_validator rounded 2 of 3 to 67 percent")
+
+assert report["got_through"] == ["GitHub audit found zero issues"]
+print("PASS: measure_validator listed exactly the accepted name")
 
 
 print("ALL TESTS PASSED")

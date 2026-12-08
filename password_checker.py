@@ -475,6 +475,40 @@ def audit_password(account, username, password, rotation_interval,
 
 
 # ========================================
+# Week 15 - Validator Measurement
+# ========================================
+
+def measure_validator(filepath):
+    """Measure how many planted account names the validator blocks."""
+    tested = 0
+    blocked = 0
+    got_through = []
+
+    with open(filepath, encoding="utf-8") as file:
+        for line in file:
+            name = line.strip()
+            if not name:
+                continue
+
+            tested += 1
+            if is_valid_account_name(name):
+                # Keep each accepted name so the report shows exactly what passed.
+                got_through.append(name)
+            else:
+                blocked += 1
+
+    # round() converts the percentage to the nearest whole number.
+    percent_blocked = round(100 * blocked / tested) if tested else 0
+
+    return {
+        "tested": tested,
+        "blocked": blocked,
+        "percent_blocked": percent_blocked,
+        "got_through": got_through,
+    }
+
+
+# ========================================
 # Main Program
 # ========================================
 
@@ -625,3 +659,7 @@ if __name__ == "__main__":
     print(json.dumps(suspicious, indent=2))
 
     print("\nSuspicious lines saved to suspicious_lines.json")
+
+    defense_report = measure_validator("attacks.txt")
+    with open("defense_report.json", "w", encoding="utf-8") as file:
+        json.dump(defense_report, file, indent=2)
